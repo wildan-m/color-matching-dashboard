@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Color Matching Dashboard</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; color: #333; }
+    .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+    h1 { margin-bottom: 24px; font-size: 28px; color: #1a1a1a; }
+    h2 { margin-bottom: 16px; font-size: 20px; color: #444; }
+
+    .panel { background: #fff; border-radius: 8px; padding: 24px; margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+
+    .upload-form { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+    .upload-form label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; color: #666; }
+    .upload-form input[type="text"] { padding: 8px 12px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; width: 240px; }
+    .upload-form input[type="file"] { font-size: 13px; }
+    .btn { padding: 8px 20px; border: none; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer; transition: background 0.15s; }
+    .btn-primary { background: #2563eb; color: #fff; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-danger { background: #ef4444; color: #fff; font-size: 12px; padding: 4px 10px; }
+    .btn-danger:hover { background: #dc2626; }
+    .btn-secondary { background: #e5e7eb; color: #374151; }
+    .btn-secondary:hover { background: #d1d5db; }
+
+    .search-box { display: flex; gap: 12px; margin-bottom: 16px; }
+    .search-box input { flex: 1; padding: 8px 12px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; }
+
+    .product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+    .product-card { background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.1); cursor: pointer; transition: transform 0.15s, box-shadow 0.15s; }
+    .product-card:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+    .product-card.selected { ring: 2px solid #2563eb; box-shadow: 0 0 0 3px #2563eb; }
+    .product-card img { width: 100%; height: 160px; object-fit: cover; }
+    .product-card .info { padding: 12px; }
+    .product-card .name { font-weight: 600; font-size: 14px; margin-bottom: 8px; }
+    .product-card .colors { display: flex; gap: 4px; margin-bottom: 8px; }
+    .color-dot { width: 20px; height: 20px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.1); }
+    .product-card .actions { display: flex; justify-content: space-between; align-items: center; }
+    .product-card .score { font-size: 12px; color: #666; }
+
+    .match-header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+    .match-header .source-colors { display: flex; gap: 4px; }
+
+    .loading { text-align: center; padding: 40px; color: #999; }
+    .empty { text-align: center; padding: 40px; color: #999; font-size: 14px; }
+
+    .toast { position: fixed; bottom: 20px; right: 20px; padding: 12px 20px; border-radius: 6px; color: #fff; font-size: 14px; z-index: 1000; animation: fadeIn 0.2s; }
+    .toast.success { background: #10b981; }
+    .toast.error { background: #ef4444; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Product Color Matching Dashboard</h1>
+
+    <div class="panel">
+      <h2>Add Product</h2>
+      <form class="upload-form" id="uploadForm">
+        <div>
+          <label for="productName">Product Name</label>
+          <input type="text" id="productName" name="name" placeholder="e.g. Ocean Blue Wall Paint" required>
+        </div>
+        <div>
+          <label for="productImage">Image</label>
+          <input type="file" id="productImage" name="image" accept="image/*" required>
+        </div>
+        <button type="submit" class="btn btn-primary">Upload</button>
+      </form>
+    </div>
+
+    <div class="panel">
+      <h2>Search Products</h2>
+      <div class="search-box">
+        <input type="text" id="searchInput" placeholder="Search by name...">
+        <button class="btn btn-secondary" id="clearSearch">Clear</button>
+      </div>
+      <div id="searchResults"></div>
+    </div>
+
+    <div class="panel" id="matchPanel" style="display:none">
+      <div class="match-header">
+        <h2>Color Matches for: <span id="matchSourceName"></span></h2>
+        <div class="source-colors" id="matchSourceColors"></div>
+        <button class="btn btn-secondary" id="closeMatch">Close</button>
+      </div>
+      <div id="matchResults" class="product-grid"></div>
+    </div>
+
+    <div class="panel">
+      <h2>All Products</h2>
+      <div id="productList" class="product-grid"></div>
+      <div id="pagination" style="margin-top:16px; text-align:center;"></div>
+    </div>
+  </div>
+
+  <script>
+    let currentPage = 1;
+    let searchTimeout = null;
+
+    async function loadProducts(page = 1) {
+      const container = document.getElementById('productList');
+      container.innerHTML = '<div class="loading">Loading...</div>';
+
+      try {
+        const res = await fetch(`/api/products?page=${page}&pageSize=20`);
+        const data = await res.json();
+        currentPage = data.page;
+        renderProducts(data.items, container);
+        renderPagination(data);
+      } catch {
+        container.innerHTML = '<div class="empty">Failed to load products</div>';
+      }
+    }
+
+    function renderProducts(products, container, showScore = false) {
+      if (products.length === 0) {
+        container.innerHTML = '<div class="empty">No products found</div>';
+        return;
+      }
+
+      container.innerHTML = products.map(p => {
+        const product = p.product || p;
+        const colors = (product.colors || []).map(c =>
+          `<div class="color-dot" style="background:${c.hex}" title="${c.hex}"></div>`
+        ).join('');
+
+        const scoreHtml = showScore && p.score !== undefined
+          ? `<span class="score">${(p.score * 100).toFixed(0)}% match</span>`
+          : '';
+
+        return `
+          <div class="product-card" data-id="${product.id}">
+            <img src="/uploads/${product.image_path}" alt="${product.name}" loading="lazy">
+            <div class="info">
+              <div class="name">${product.name}</div>
+              <div class="colors">${colors}</div>
+              <div class="actions">
+                <button class="btn btn-primary" style="font-size:12px;padding:4px 10px" onclick="event.stopPropagation();findMatches(${product.id})">Find Matches</button>
+                ${scoreHtml}
+                <button class="btn btn-danger" onclick="event.stopPropagation();removeProduct(${product.id})">Delete</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderPagination(data) {
+      const el = document.getElementById('pagination');
+      if (data.totalPages <= 1) { el.innerHTML = ''; return; }
+
+      let html = '';
+      for (let i = 1; i <= data.totalPages; i++) {
+        const active = i === data.page ? 'btn-primary' : 'btn-secondary';
+        html += `<button class="btn ${active}" style="margin:0 4px" onclick="loadProducts(${i})">${i}</button>`;
+      }
+      el.innerHTML = html;
+    }
+
+    document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const form = e.target;
+      const formData = new FormData(form);
+
+      try {
+        const res = await fetch('/api/products', { method: 'POST', body: formData });
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.error);
+        }
+        form.reset();
+        showToast('Product added successfully', 'success');
+        loadProducts(1);
+      } catch (err) {
+        showToast(err.message || 'Upload failed', 'error');
+      }
+    });
+
+    async function removeProduct(id) {
+      if (!confirm('Delete this product?')) return;
+      try {
+        const res = await fetch(`/api/products/${id}`, { method: 'DELETE' });
+        if (!res.ok) throw new Error();
+        showToast('Product deleted', 'success');
+        loadProducts(currentPage);
+      } catch {
+        showToast('Failed to delete product', 'error');
+      }
+    }
+
+    async function findMatches(id) {
+      const panel = document.getElementById('matchPanel');
+      const results = document.getElementById('matchResults');
+      panel.style.display = 'block';
+      results.innerHTML = '<div class="loading">Finding matches...</div>';
+
+      try {
+        const res = await fetch(`/api/match/${id}`);
+        const data = await res.json();
+
+        document.getElementById('matchSourceName').textContent = data.source.name;
+        document.getElementById('matchSourceColors').innerHTML =
+          (data.source.colors || []).map(c =>
+            `<div class="color-dot" style="background:${c.hex}" title="${c.hex}"></div>`
+          ).join('');
+
+        renderProducts(data.matches, results, true);
+        panel.scrollIntoView({ behavior: 'smooth' });
+      } catch {
+        results.innerHTML = '<div class="empty">Failed to find matches</div>';
+      }
+    }
+
+    document.getElementById('closeMatch').addEventListener('click', () => {
+      document.getElementById('matchPanel').style.display = 'none';
+    });
+
+    document.getElementById('searchInput').addEventListener('input', (e) => {
+      clearTimeout(searchTimeout);
+      const q = e.target.value.trim();
+      const container = document.getElementById('searchResults');
+
+      if (!q) { container.innerHTML = ''; return; }
+
+      searchTimeout = setTimeout(async () => {
+        try {
+          const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+          const data = await res.json();
+          container.className = 'product-grid';
+          renderProducts(data.results, container, true);
+        } catch {
+          container.innerHTML = '<div class="empty">Search failed</div>';
+        }
+      }, 300);
+    });
+
+    document.getElementById('clearSearch').addEventListener('click', () => {
+      document.getElementById('searchInput').value = '';
+      document.getElementById('searchResults').innerHTML = '';
+    });
+
+    function showToast(message, type) {
+      const el = document.createElement('div');
+      el.className = `toast ${type}`;
+      el.textContent = message;
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 3000);
+    }
+
+    loadProducts();
+  </script>
+</body>
+</html>

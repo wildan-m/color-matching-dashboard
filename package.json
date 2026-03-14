@@ -1,0 +1,26 @@
+{
+  "name": "color-matching-dashboard",
+  "version": "1.0.0",
+  "description": "Product color matching engine with admin dashboard",
+  "main": "dist/server.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "dev": "tsc --watch & nodemon dist/server.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.7.0",
+    "color-diff": "^1.4.0",
+    "express": "^4.21.0",
+    "multer": "^1.4.5-lts.1",
+    "sharp": "^0.33.5"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.12",
+    "@types/color-diff": "^1.2.5",
+    "@types/express": "^5.0.0",
+    "@types/multer": "^1.4.12",
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0"
+  }
+}
